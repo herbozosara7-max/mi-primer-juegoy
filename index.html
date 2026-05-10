@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Arena Survivor Mobile</title>
+    <style>
+        * { touch-action: none; user-select: none; }
+        body {
+            margin: 0; background: #0a0a0a; color: white;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; overflow: hidden;
+        }
+        canvas { background: #1a1a1a; border: 2px solid #333; max-width: 95vw; max-height: 50vh; }
+        .menu {
+            position: absolute; background: rgba(0,0,0,0.9);
+            width: 100%; height: 100%; display: flex;
+            flex-direction: column; align-items: center; justify-content: center; z-index: 10;
+        }
+        .btn {
+            padding: 15px 30px; margin: 10px; background: #e63946;
+            color: white; border: none; border-radius: 5px; font-weight: bold;
+        }
+        .weapon-select { display: flex; gap: 10px; margin-top: 20px; }
+        .weapon-btn { background: #457b9d; padding: 10px; border-radius: 5px; cursor: pointer; }
+        .selected { border: 3px solid #f1faee; background: #1d3557; }
+        .controls {
+            margin-top: 20px; display: grid; grid-template-columns: repeat(3, 80px); gap: 10px;
+        }
+        .joy-btn {
+            width: 80px; height: 80px; background: #333; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center; font-size: 24px;
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-score" style="position: fixed; top: 10px; left: 10px;">Eliminaciones: 0</div>
+
+    <!-- Menú de Inicio -->
+    <div id="start-menu" class="menu">
+        <h1>ARENA SURVIVOR</h1>
+        <p>Selecciona tu arma:</p>
+        <div class="weapon-select">
+            <div id="w1" class="weapon-btn selected" onclick="selectWeapon(0)">PISTOLA<br><small>Rápida</small></div>
+            <div id="w2" class="weapon-btn" onclick="selectWeapon(1)">ESCOPETA<br><small>Potente</small></div>
+        </div>
+        <button class="btn" onclick="startGame()" style="margin-top: 30px;">¡INICIAR COMBATE!</button>
+    </div>
+
+    <!-- Menú de Muerte -->
+    <div id="death-menu" class="menu hidden">
+        <h1 style="color: #e63946;">CAÍSTE EN COMBATE</h1>
+        <p id="final-stats"></p>
+        <button class="btn" onclick="location.reload()">VOLVER AL CUARTEL</button>
+    </div>
+
+    <canvas id="gameCanvas" width="400" height="400"></canvas>
+
+    <!-- Controles Táctiles -->
+    <div class="controls">
+        <div style="grid-column: 2" class="joy-btn" onpointerdown="move('UP')" onpointerup="stop()">▲</div>
+        <div style="grid-column: 1" class="joy-btn" onpointerdown="move('LEFT')" onpointerup="stop()">◀</div>
+        <div style="grid-column: 2" class="joy-btn" onpointerdown="move('DOWN')" onpointerup="stop()">▼</div>
+        <div style="grid-column: 3" class="joy-btn" onpointerdown="move('RIGHT')" onpointerup="stop()">▶</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        
+        let player = { x: 200, y: 200, size: 15, hp: 100, speed: 4 };
+        let enemies = [];
+        let bullets = [];
+        let score = 0;
+        let gameActive = false;
+        let moveDir = { x: 0, y: 0 };
+        let lastShot = 0;
+        let selectedWeapon = 0;
+
+        const weapons = [
+            { name: "Pistola", fireRate: 300, damage: 1, color: "#fff" },
+            { name: "Escopeta", fireRate: 800, damage: 3, color: "#fa0" }
+        ];
+
+        function selectWeapon(idx) {
+            selectedWeapon = idx;
+            document.getElementById('w1').classList.toggle('selected', idx === 0);
+            document.getElementById('w2').classList.toggle('selected', idx === 1);
+        }
+
+        function startGame() {
+            document.getElementById('start-menu').classList.add('hidden');
+            gameActive = true;
+            spawnEnemy();
+            gameLoop();
+        }
+
+        function move(dir) {
+            if(dir === 'UP') moveDir.y = -player.speed;
+            if(dir === 'DOWN') moveDir.y = player.speed;
+            if(dir === 'LEFT') moveDir.x = -player.speed;
+            if(dir === 'RIGHT') moveDir.x = player.speed;
+        }
+
+        function stop() { moveDir = { x: 0, y: 0 }; }
+
+        function spawnEnemy() {
+            if(!gameActive) return;
+            enemies.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() > 0.5 ? 0 : canvas.height,
+                size: 12, speed: 1 + (score * 0.1)
+            });
+            setTimeout(spawnEnemy, 2000 - (score * 50));
+        }
+
+        function gameLoop() {
+            if(!gameActive) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Movimiento Jugador
+            player.x += moveDir.x;
+            player.y += moveDir.y;
+            player.x = Math.max(0, Math.min(canvas.width, player.x));
+            player.y = Math.max(0, Math.min(canvas.height, player.y));
+
+            // Dibujar Jugador
+            ctx.fillStyle = "#457b9d";
+            ctx.fillRect(player.x - 7, player.y - 7, 15, 15);
+
+            // Disparo automático al más cercano
+            let now = Date.now();
+            if (enemies.length > 0 && now - lastShot > weapons[selectedWeapon].fireRate) {
+                let target = enemies[0];
+                let angle = Math.atan2(target.y - player.y, target.x - player.x);
+                bullets.push({ x: player.x, y: player.y, vx: Math.cos(angle) * 7, vy: Math.sin(angle) * 7 });
+                lastShot = now;
+            }
+
+            // Balas
+            bullets.forEach((b, i) => {
+                b.x += b.vx; b.y += b.vy;
+                ctx.fillStyle = weapons[selectedWeapon].color;
+                ctx.fillRect(b.x, b.y, 4, 4);
+                if(b.x < 0 || b.x > canvas.width) bullets.splice(i, 1);
+            });
+
+            // Enemigos
+            enemies.forEach((en, i) => {
+                let angle = Math.atan2(player.y - en.y, player.x - en.x);
+                en.x += Math.cos(angle) * en.speed;
+                en.y += Math.sin(angle) * en.speed;
+
+                ctx.fillStyle = "#e63946";
+                ctx.beginPath();
+                ctx.arc(en.x, en.y, en.size, 0, Math.PI*2);
+                ctx.fill();
+
+                // Colisión con bala
+                bullets.forEach((b, bi) => {
+                    let dist = Math.hypot(b.x - en.x, b.y - en.y);
+                    if(dist < en.size) {
+                        enemies.splice(i, 1);
+                        bullets.splice(bi, 1);
+                        score++;
+                        document.getElementById('ui-score').innerText = "Eliminaciones: " + score;
+                    }
+                });
+
+                // Colisión con jugador
+                if(Math.hypot(player.x - en.x, player.y - en.y) < en.size + 7) {
+                    gameActive = false;
+                    document.getElementById('death-menu').classList.remove('hidden');
+                    document.getElementById('final-stats').innerText = "Eliminaste a " + score + " enemigos.";
+                }
+            });
+
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
